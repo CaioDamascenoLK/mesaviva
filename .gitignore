@@ -1,2 +1,7 @@
 dados/
 node_modules/
+dist/
+vendor/
+android/.gradle/
+android/build/
+android/app/build/

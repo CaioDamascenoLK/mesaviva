@@ -40,7 +40,14 @@ function quando(ts) {
 }
 
 /* ================= identidade deste aparelho ================= */
-const ME = (() => { let m = LS.get('mv.eu', null); if (!m || !/^[a-z0-9]{6,64}$/.test(m.id || '') || !m.chave) { m = { id: 'u' + rid() + rid(), chave: rid() + rid() + rid() }; LS.set('mv.eu', m); } return m; })();
+const ME = (() => {
+  // no app do celular, quem você é fica guardado no app (sobrevive à troca de IP do PC do mestre)
+  let m = LS.get('mv.eu', null);
+  try { if (window.MesaVivaApp) { const a = JSON.parse(MesaVivaApp.lerEu() || 'null'); if (a && /^[a-z0-9]{6,64}$/.test(a.id || '') && a.chave) { m = a; LS.set('mv.eu', a); } } } catch {}
+  if (!m || !/^[a-z0-9]{6,64}$/.test(m.id || '') || !m.chave) { m = { id: 'u' + rid() + rid(), chave: rid() + rid() + rid() }; LS.set('mv.eu', m); }
+  try { if (window.MesaVivaApp) MesaVivaApp.salvarEu(JSON.stringify(m)); } catch {}
+  return m;
+})();
 const chaveMestre = code => code ? (LS.get('mv.mestre', {})[code] || null) : null;
 function guardaMestre(code, k) { const m = LS.get('mv.mestre', {}); m[code] = k; LS.set('mv.mestre', m); }
 
@@ -317,6 +324,7 @@ function saida(canal) {
   if (!CANAIS[canal]) { const g = a.createGain(); g.gain.value = volCanal(canal); g.connect(MASTER); CANAIS[canal] = g; }
   return CANAIS[canal];
 }
+TRILHA.init({ ac, saida, agora: () => agoraServ(), ligado: () => S.som && !PREVIEW && !!S.code });
 function aplicaVolumes() {
   if (!AC) return;
   const t = AC.currentTime;
@@ -447,6 +455,7 @@ function desejadas() {
   return out;
 }
 function sincronizaAudio(forca) {
+  TRILHA.estado(S.mesa && S.code && S.mesa.proc);
   const quer = desejadas();
   for (const k of Object.keys(TOCANDO)) {
     const p = TOCANDO[k], q = quer.find(x => x.chave === k);
@@ -539,7 +548,7 @@ function desbloqueia() {
 const precisaDesbloq = () => S.som && !PREVIEW && S.modo !== 'home' && (audioBloq || (!!AC && AC.state !== 'running'));
 function mostraDesbloq() {
   const b = $('#som-desbloq'); if (!b) return;
-  const tem = Object.keys(TOCANDO).length > 0 || AMB.ativos.size > 0;
+  const tem = Object.keys(TOCANDO).length > 0 || AMB.ativos.size > 0 || !!(S.mesa && S.mesa.proc);
   b.hidden = !(tem && precisaDesbloq());
 }
 ['pointerdown', 'keydown'].forEach(tipo => document.addEventListener(tipo, () => { if (precisaDesbloq()) desbloqueia(); else if (S.som && !PREVIEW && POOL.length < 8) destravaPool(); }, true));
@@ -792,6 +801,7 @@ function receber(m) {
       break;
     }
     case 'efeito': { const x = m.e; if (!x || (x.eco && ECOS.has(x.eco))) break; tocarEfeito(x.tipo, x); break; }
+    case 'midi': recebeMidi(m); break;
     case 'somUnico': { const x = m.e; if (!x || (x.eco && ECOS.has(x.eco))) break; tocaUnico(x); break; }
     case 'log': S.log = []; renderLog(); renderPedidoAtivo(); renderPendentes(); break;
     case 'pista': S.pista = m.pista; checaPista(); renderTudo(); break;
@@ -1268,13 +1278,15 @@ function buildMesaPanel() {
   $('#p-mesa').innerHTML = `
     <section class="card"><div class="mesa-info"><div><span class="lbl">Código da mesa</span><div class="big-code">${esc(S.code)}</div></div>
       <button type="button" class="btn" id="mi-copiar">Copiar código</button></div>
-      <p class="small dim">${S.mestre ? 'Os jogadores abrem este mesmo site no celular e entram com o código.' : 'É só passar este código pra quem for entrar na mesa.'}</p>
+      <p class="small dim">${S.mestre ? 'Os jogadores abrem este mesmo site no celular e entram com o código, ou apontam a câmera pro QR code.' : 'É só passar este código pra quem for entrar na mesa.'}</p>
+      ${S.mestre ? '<div id="mi-convite"></div>' : ''}
       <label class="sw"><input type="checkbox" id="amb-local" ${ambLocal() ? 'checked' : ''}><span>Mostrar clima e ambiente neste aparelho</span></label>
       <label class="vol vol-local"><span class="lbl">Volume deste aparelho</span><input type="range" id="vol-local" min="0" max="100" value="${Math.round(volLocal() * 100)}" aria-label="Volume deste aparelho"><output id="vol-local-o">${Math.round(volLocal() * 100)}</output></label></section>
     <div id="ini-view"></div>
     <div id="pista-view"></div>
     <div class="head-row"><h3 class="sec">Investigadores</h3>${S.mestre ? `<div class="passo"><span class="lbl">Passo</span><div class="seg" role="group" aria-label="Quanto cada toque soma ou tira">${[1, 5, 10].map(n => `<button type="button" data-passo="${n}" aria-pressed="${S.passo === n}">${n}</button>`).join('')}</div></div>` : ''}</div>
     <div class="pcs" id="cards"></div>`;
+  if (S.mestre) mostraConvite();
 }
 function renderMesaPanel() {
   const box = $('#cards'); if (!box || !S.mesa) return;
@@ -2151,8 +2163,16 @@ const FX_DUR = { apagao: 2700, sangue: 2100, glitch: 1100, tremor: 950, susto: 6
   olhos: 2800, vulto: 1300, respingo: 3800, distorcao: 1900, flash: 1000, explosao: 2300, sino: 3000, passos: 3000, rangido: 1900, respiracao: 3800, inverter: 1300, mensagem: 5200 };
 const MEXE = ['fx-glitch', 'fx-tremor', 'fx-tiro', 'fx-trovao', 'fx-batidas', 'fx-explosao', 'fx-rangido', 'fx-passos'];
 const VULTO_SVG = '<svg viewBox="0 0 60 160" fill="currentColor" aria-hidden="true"><path d="M30 4c7.5 0 13 6 13 13.5S37.5 31 30 31 17 25 17 17.5 22.5 4 30 4zM13 39c4.5-4 10.5-6 17-6s12.5 2 17 6l9 48-8 2.5-6-31V160h-9.5V104h-5v56H18V58.5l-6 31-8-2.5z"/></svg>';
+// vibração no celular (no app Android, ou no navegador que suportar), só pros jogadores
+const VIBRA = { susto: '0,400', trovao: '0,80,120,500', tremor: '0,150,60,150,60,300', explosao: '0,700', tiro: '0,120', batidas: '0,90,240,90,240,90',
+  apagao: '0,60,1800,200', glitch: '0,30,40,30,40,30,40,30', sangue: '0,100,200,100,550,100,200,100', vulto: '0,250', olhos: '0,60,300,60', passos: '0,40,400,60,400,80,400,100,400,140' };
+function vibrar(padrao) {
+  if (S.modo !== 'mesa' || S.mestre || !S.som) return;
+  try { if (window.MesaVivaApp) return MesaVivaApp.vibrar(padrao); if (navigator.vibrate) navigator.vibrate(padrao.split(',').slice(1).map(Number)); } catch {}
+}
 function tocarEfeito(tipo, e = {}) {
   som(tipo);
+  if (VIBRA[tipo]) vibrar(VIBRA[tipo]);
   const fx = $('#fx'), alvos = $$('.abalavel');
   alvos.forEach(a => a.classList.remove(...MEXE)); fx.className = 'fx';
   void fx.offsetWidth;
@@ -2685,6 +2705,26 @@ function buildPalco() {
         <form id="ef-msg-f" class="row-form" autocomplete="off"><input id="ef-msg" maxlength="120" placeholder="Mensagem do além. Ex.: EU ESTOU AQUI" aria-label="Mensagem paranormal"><button class="btn veu" type="submit">Mandar</button></form>
         <p class="small dim">Com esta aba aberta, as teclas 1 a 9 e 0 disparam os efeitos marcados.</p>
       </section>
+      <section class="card" id="tv-card">
+        <div class="head-row"><h3 class="sec">Trilha viva <small>música que acompanha a cena</small></h3><button type="button" class="btn ghost sm" id="tv-parar">Parar</button></div>
+        <div class="clima-grid" id="tv-climas">${TRILHA.ORDEM.map(k => `<button type="button" data-tvclima="${k}" aria-pressed="false"><b>${esc(TRILHA.CLIMAS[k].nome)}</b><span>${esc(TRILHA.CLIMAS[k].desc)}</span></button>`).join('')}</div>
+        <label class="vol tensao"><span class="lbl">Tensão</span><input type="range" id="tv-tensao" min="0" max="100" step="1" value="30" aria-label="Tensão da música"><output id="tv-tensao-o">30</output></label>
+        <div class="dt-chips" role="group" aria-label="Tensão rápida">${[[10, 'Calma'], [40, 'Alerta'], [70, 'Perigo'], [100, 'Clímax']].map(([v, l]) => `<button type="button" data-tvt="${v}" aria-pressed="false">${l}<b>${v}</b></button>`).join('')}</div>
+        <div id="tv-agora" class="tv-agora small dim"></div>
+        <p class="small dim">Gerada na hora com instrumentos gravados de verdade. Toca igual e no mesmo compasso em todos os aparelhos e na transmissão. Suba a tensão e os instrumentos vão entrando: violoncelo, tímpanos, coral…</p>
+      </section>
+      <section class="card" id="ao-card">
+        <h3 class="sec">Tocar ao vivo <small>teclado MIDI ou o do PC</small></h3>
+        <div class="grid2">
+          <label class="fld"><span>Instrumento</span><select id="ao-inst">${Object.keys(TRILHA.INST).map(k => `<option value="${k}">${esc(TRILHA.nomeInst(k))}</option>`).join('')}</select></label>
+          <label class="vol"><span class="lbl">Volume</span><input type="range" id="ao-vol" min="0" max="100" step="1" aria-label="Volume do instrumento"><output id="ao-vol-o"></output></label>
+        </div>
+        <label class="sw"><input type="checkbox" id="ao-pc"><span>Tocar com o teclado do PC</span></label>
+        <label class="sw"><input type="checkbox" id="ao-escala"><span>Corrigir as notas pra escala da trilha viva</span></label>
+        <div class="piano" id="ao-piano" aria-label="Teclado"></div>
+        <p class="small dim" id="ao-dica"></p>
+        <p class="small dim" id="ao-midi"></p>
+      </section>
       <section class="card">
         <div class="head-row"><h3 class="sec">Trilha sonora</h3><button type="button" class="btn sm" id="tr-enviar">Enviar áudio</button></div>
         <div id="tr-up" class="stack" style="gap:6px"></div>
@@ -2744,7 +2784,7 @@ function renderPalco() {
   const foco = pal.foco && pal.foco.ent;
   const ents = [...fichasArr().map(f => ['f:' + f.donoId, f.nome || 'Sem nome', '']), ...npcsArr().map(n => ['n:' + n.id, n.nome, n.visivel ? '' : ' · escondido'])];
   setHTML($('#pl-foco'), ents.length ? ents.map(([e, n, x]) => `<button type="button" data-foco="${esc(e)}" aria-pressed="${foco === e}">${esc(n)}${x ? `<span class="dim">${x}</span>` : ''}</button>`).join('') : '<span class="small dim">Ninguém na mesa ainda.</span>');
-  renderTrilha(); renderUploads();
+  renderTrilha(); renderUploads(); renderTrilhaViva(); renderAoVivo(); ligaMidi();
   $$('[data-susp]').forEach(b => b.setAttribute('aria-pressed', String(((pal.suspense || {}).padrao || 'auto') === b.dataset.susp)));
   const sg = $('#su-segurar'); if (sg) sg.checked = !!(pal.suspense || {}).segurar;
   renderPendentes();
@@ -2763,6 +2803,7 @@ function resumoMomento(mo) {
   if (mo.ambiente && mo.ambiente.lista && mo.ambiente.lista.length) p.push(mo.ambiente.lista.map(k => (AMBIENTES.find(a => a[0] === k) || [k, k])[1]).join(' + '));
   if (mo.filtro && mo.filtro !== 'normal') p.push((FILTROS_OPC.find(f => f[0] === mo.filtro) || [0, mo.filtro])[1]);
   const f = mo.trilha && (S.mesa.faixas || []).find(x => x.id === mo.trilha.faixa); if (f) p.push('♪ ' + f.nome);
+  if (mo.proc && TRILHA.CLIMAS[mo.proc.clima]) p.push('♪ ' + TRILHA.CLIMAS[mo.proc.clima].nome + ' ' + mo.proc.tensao);
   if ((mo.ambSons || []).length) p.push((mo.ambSons || []).map(id => ((S.mesa.faixas || []).find(x => x.id === id) || {}).nome).filter(Boolean).join(', '));
   if (mo.comCena) { const c = S.cenas.find(x => x.id === mo.cenaAtiva); p.push(c ? c.nome : 'sem cena'); }
   return p.filter(Boolean).join(' · ') || 'tudo desligado';
@@ -2974,16 +3015,19 @@ let promptInstalar = null;
 const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 function renderInstalar() {
   const c = $('#card-instalar'); if (!c) return;
-  if (instalado()) { c.hidden = true; return; }
+  if (instalado() || window.MesaVivaApp || /Electron/.test(navigator.userAgent)) { c.hidden = true; return; }
   c.hidden = false;
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const semHttps = location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1';
   let h;
   if (promptInstalar) h = '<button type="button" class="btn primary wide" id="btn-instalar">Instalar app</button>';
   else if (ios) h = '<p class="small">No iPhone, abra este site no <b>Safari</b>, toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p>';
+  else if (temApk) h = '<p class="small">Instale o app da Mesa Viva pro Android: ele acha a mesa sozinho no Wi-Fi, deixa a tela acesa e vibra nos sustos.</p><a class="btn primary wide" href="/mesaviva.apk" download>Baixar o app (APK)</a><p class="small dim">Depois de baixar, abra o arquivo. O Android pode pedir pra permitir instalar apps do navegador.</p>';
   else h = '<p class="small">No Android, abra o menu <b>⋮</b> do Chrome e toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</p>' + (semHttps ? '<p class="small dim">Pra virar app completo no Android, o site precisa abrir por um link <b>https</b>. O link do túnel da Cloudflare serve.</p>' : '');
   setHTML($('#inst-corpo'), h);
 }
+let temApk = false;
+if (/android/i.test(navigator.userAgent) && !window.MesaVivaApp) fetch('/api/rede', { cache: 'no-store' }).then(r => r.json()).then(j => { if (j.apk) { temApk = true; renderInstalar(); } }).catch(() => {});
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); promptInstalar = e; renderInstalar(); });
 window.addEventListener('appinstalled', () => { promptInstalar = null; renderInstalar(); toast('App instalado. Procure o ícone Mesa Viva.'); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -3076,6 +3120,7 @@ document.addEventListener('click', ev => {
     case 'abrir-tela': location.hash = 'tela-' + S.code; return;
     case 'pl-cortina': { const c = palco().cortina; palcoPatch({ cortina: c && c.ativa ? null : { ativa: true, texto: $('#pl-ct-txt').value.trim(), sub: $('#pl-ct-sub').value.trim() } }); return; }
     case 'pl-limpa': return palcoPatch({ limpa: !palco().limpa });
+    case 'tv-parar': return api('proc.set', { clima: null }).catch(falha);
     case 'pv-editar': return abreEditor();
     case 'pv-pronto': return fechaEditor();
     case 'pv-auto-tudo': return palcoPatch({ pos: null });
@@ -3112,6 +3157,7 @@ document.addEventListener('submit', ev => {
   if (id === 'expr-form') { const p = parseExpr($('#expr').value); if (!p) return toast('Não entendi a fórmula. Tente algo como 2d6+3 ou 4d6kh3.', 'bad'); rolarExpr(p); }
 });
 document.addEventListener('input', ev => {
+  if (inputMusica(ev)) return;
   const t = ev.target;
   if (t.dataset && t.dataset.k && t.closest('#p-ficha') && t.type !== 'checkbox' && t.tagName !== 'SELECT') return editFicha(t);
   if (t.id === 'nota') return notaEditada();
@@ -3162,6 +3208,7 @@ document.addEventListener('focusout', ev => { const t = ev.target; if (t.dataset
 document.addEventListener('mousemove', () => { if (S.modo === 'tela') mostraCtrl(); });
 document.addEventListener('touchstart', () => { if (S.modo === 'tela') mostraCtrl(); }, { passive: true });
 document.addEventListener('keydown', ev => {
+  if (tecladoPc(ev, true)) return;
   if (ev.key === 'Escape') { if (S.editPv) return fechaEditor(); fechaDado(); fechaChefeOv(); $('#pista-ov').hidden = true; renderBanners(); return; }
   // atalhos dos efeitos, com a aba Palco aberta e fora dos campos de texto
   if (S.modo !== 'mesa' || !S.mestre || S.tab !== 'palco' || ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
@@ -3173,6 +3220,221 @@ setInterval(() => { if (S.code) sincronizaHora(); }, 300000);
 window.addEventListener('hashchange', rota);
 window.addEventListener('beforeunload', () => { for (const k in W) if (W[k].p) flushDoc(k); });
 setInterval(() => { if (S.modo === 'mesa' && $('#log')) { const ol = $('#log'); ol._h = null; renderLog(); } }, 60000);
+
+
+/* ================= trilha viva (procedural) ================= */
+let tvEnvioT = 0;
+function procAtual() { return (S.mesa && S.mesa.proc) || null; }
+function renderTrilhaViva() {
+  const card = $('#tv-card'); if (!card || !S.mesa) return;
+  const p = procAtual();
+  $$('[data-tvclima]').forEach(b => b.setAttribute('aria-pressed', String(!!p && p.clima === b.dataset.tvclima)));
+  const r = $('#tv-tensao'), o = $('#tv-tensao-o'), t = p ? p.tensao : num(LS.get('mv.tensao', 30), 30);
+  if (r && document.activeElement !== r && !tvEnvioT) { r.value = t; if (o) o.textContent = t; }
+  $$('[data-tvt]').forEach(b => b.setAttribute('aria-pressed', String(!!p && Math.abs(p.tensao - +b.dataset.tvt) < 8)));
+  $('#tv-parar').hidden = !p;
+  let txt = '';
+  if (p && TRILHA.CLIMAS[p.clima]) {
+    const cfg = TRILHA.CLIMAS[p.clima], tt = p.tensao / 100;
+    const ativos = [...new Set(cfg.camadas.filter(c => tt >= c.de && (c.ate == null || tt <= c.ate)).map(c => TRILHA.nomeInst(c.inst)))];
+    const prox = cfg.camadas.find(c => tt < c.de);
+    txt = `<b>Tocando ${esc(cfg.nome)}</b>: ${esc(ativos.join(', ') || 'silêncio')}${prox ? ` <span>· sobe pra ${Math.ceil(prox.de * 100)} e entra ${esc(TRILHA.nomeInst(prox.inst).toLowerCase())}</span>` : ''}`;
+  } else txt = 'Escolha um clima pra começar. Dá pra trocar no meio: a música faz a passagem sozinha.';
+  setHTML($('#tv-agora'), txt);
+}
+function mandaTensao(v, ja) {
+  LS.set('mv.tensao', v);
+  if (!procAtual()) return;
+  clearTimeout(tvEnvioT);
+  const vai = () => { tvEnvioT = 0; api('proc.set', { tensao: v }).catch(falha); };
+  if (ja) vai(); else tvEnvioT = setTimeout(vai, 250);
+}
+function escolheClima(k) {
+  if (!S.som) toastUmaVez('som-mestre', 'Seu alto-falante está desligado: a transmissão e os jogadores ouvem, você não.');
+  ac(); TRILHA.CLIMAS[k].camadas.forEach(c => TRILHA.carregaInst(c.inst));
+  const p = procAtual();
+  api('proc.set', { clima: k, tensao: p ? p.tensao : num(LS.get('mv.tensao', 30), 30) }).catch(falha);
+}
+
+/* ================= tocar ao vivo: teclado MIDI e teclado do PC ================= */
+const AO = Object.assign({ inst: 'acoustic_grand_piano', vol: 80, pc: false, escala: false, oit: 4, forca: 100 }, LS.get('mv.ao', {}));
+const salvaAo = () => LS.set('mv.ao', AO);
+const SEGURADAS = new Map(); // origem+nota tocada -> nota que soou
+const PEDAL = { on: false, presas: new Set() };
+let fila = [], filaT0 = 0, filaTimer = 0;
+const MIDI = { acc: null, nomes: [], erro: null };
+function mandaNota(ev) {
+  if (!filaT0) filaT0 = performance.now();
+  ev[3] = Math.round(performance.now() - filaT0);
+  fila.push(ev);
+  if (!filaTimer) filaTimer = setTimeout(() => {
+    const evs = fila, eco = rid(); fila = []; filaT0 = 0; filaTimer = 0;
+    ECOS.add(eco);
+    api('midi', { inst: AO.inst, vol: AO.vol / 100, ev: evs, eco }).catch(() => {});
+  }, 12);
+}
+function aoOn(orig, n, vel) {
+  const k = orig + ':' + n; if (SEGURADAS.has(k)) aoOffAgora(k);
+  const soa = AO.escala ? TRILHA.naEscala(n) : n;
+  SEGURADAS.set(k, soa); PEDAL.presas.delete(k);
+  ac(); TRILHA.notaOn('l:' + k, AO.inst, soa, vel, AO.vol / 100);
+  mandaNota([1, soa, vel, 0]);
+  pintaTecla(n, true);
+}
+function aoOffAgora(k) {
+  const soa = SEGURADAS.get(k); if (soa == null) return;
+  SEGURADAS.delete(k); TRILHA.notaOff('l:' + k); mandaNota([0, soa, 0, 0]);
+}
+function aoOff(orig, n) {
+  const k = orig + ':' + n; pintaTecla(n, false);
+  if (PEDAL.on) { PEDAL.presas.add(k); return; }
+  aoOffAgora(k);
+}
+function pedal(on) {
+  PEDAL.on = on;
+  if (!on) { for (const k of PEDAL.presas) aoOffAgora(k); PEDAL.presas.clear(); }
+}
+function soltaTudoAo() { PEDAL.on = false; PEDAL.presas.clear(); for (const k of [...SEGURADAS.keys()]) aoOffAgora(k); $$('#ao-piano .on').forEach(e => e.classList.remove('on')); }
+// notas que vieram do mestre (pros jogadores e a transmissão)
+function recebeMidi(m) {
+  if (m.eco && ECOS.has(m.eco)) return;
+  if (!S.som || PREVIEW) return;
+  ac(); TRILHA.carregaInst(m.inst);
+  for (const [on, n, vel, dt] of m.ev || []) {
+    setTimeout(() => { if (on) TRILHA.notaOn('r:' + n, m.inst, n, vel, num(m.vol, .8)); else TRILHA.notaOff('r:' + n); }, Math.min(400, dt));
+  }
+}
+function ligaMidi() {
+  if (MIDI.acc || MIDI.pedindo || !navigator.requestMIDIAccess) { if (!navigator.requestMIDIAccess) MIDI.erro = 'sem-suporte'; return; }
+  MIDI.pedindo = true;
+  navigator.requestMIDIAccess({ sysex: false }).then(acc => {
+    MIDI.acc = acc;
+    const liga = () => {
+      MIDI.nomes = [];
+      for (const inp of acc.inputs.values()) {
+        MIDI.nomes.push(inp.name || 'Teclado MIDI');
+        inp.onmidimessage = e => {
+          const [st, a, b] = e.data, tipo = st & 0xf0;
+          if (!S.mestre || !S.code) return;
+          if (tipo === 0x90 && b > 0) aoOn('m', a, b);
+          else if (tipo === 0x80 || (tipo === 0x90 && b === 0)) aoOff('m', a);
+          else if (tipo === 0xb0 && a === 64) pedal(b >= 64);
+          else if (tipo === 0xb0 && (a === 120 || a === 123)) soltaTudoAo();
+        };
+      }
+      renderAoVivo();
+    };
+    acc.onstatechange = liga; liga();
+  }).catch(() => { MIDI.erro = 'negado'; renderAoVivo(); });
+}
+const TECLAS_PIANO = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16 };
+const PRETAS = new Set([1, 3, 6, 8, 10]);
+const NOMES_NOTA = ['Dó', 'Dó#', 'Ré', 'Ré#', 'Mi', 'Fá', 'Fá#', 'Sol', 'Sol#', 'Lá', 'Lá#', 'Si'];
+const baseOit = () => 12 * (AO.oit + 1);
+// devolve true se a tecla foi usada pelo piano
+function tecladoPc(ev, desce) {
+  if (!AO.pc || S.modo !== 'mesa' || !S.mestre || S.tab !== 'palco' || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+  if (ev.target && ev.target.closest && ev.target.closest('input:not([type=range]):not([type=checkbox]),textarea,select,[contenteditable]')) return false;
+  const c = ev.code;
+  if (c in TECLAS_PIANO) {
+    ev.preventDefault(); if (ev.repeat) return true;
+    const n = baseOit() + TECLAS_PIANO[c];
+    if (desce) aoOn('k', n, AO.forca); else aoOff('k', n);
+    return true;
+  }
+  if (!desce) return false;
+  if (c === 'KeyZ' || c === 'KeyX') { ev.preventDefault(); soltaTudoAo(); AO.oit = Math.max(1, Math.min(7, AO.oit + (c === 'KeyX' ? 1 : -1))); salvaAo(); renderAoVivo(true); return true; }
+  if (c === 'KeyC' || c === 'KeyV') { ev.preventDefault(); AO.forca = Math.max(20, Math.min(127, AO.forca + (c === 'KeyV' ? 20 : -20))); salvaAo(); renderAoVivo(); return true; }
+  if (c === 'Space') { ev.preventDefault(); if (!ev.repeat) pedal(true); return true; }
+  return false;
+}
+document.addEventListener('keyup', ev => { if (ev.code === 'Space' && AO.pc && PEDAL.on) { pedal(false); return; } tecladoPc(ev, false); });
+window.addEventListener('blur', soltaTudoAo);
+function pintaTecla(n, on) { const e = $(`#ao-piano [data-pn="${n}"]`); if (e) e.classList.toggle('on', on); }
+function renderAoVivo(refazPiano) {
+  const card = $('#ao-card'); if (!card) return;
+  const sel = $('#ao-inst'); if (sel && document.activeElement !== sel) sel.value = AO.inst;
+  const vr = $('#ao-vol'); if (vr && document.activeElement !== vr) { vr.value = AO.vol; $('#ao-vol-o').textContent = AO.vol; }
+  $('#ao-pc').checked = !!AO.pc; $('#ao-escala').checked = !!AO.escala;
+  const pz = $('#ao-piano'), b0 = baseOit(), chave = b0 + '|' + AO.pc;
+  if (pz && (refazPiano || pz._k !== chave)) {
+    pz._k = chave;
+    const letras = Object.fromEntries(Object.entries(TECLAS_PIANO).map(([c, i]) => [i, c === 'Semicolon' ? 'Ç' : c.slice(3)]));
+    let h = '';
+    for (let i = 0; i < 24; i++) {
+      const n = b0 + i, preta = PRETAS.has(i % 12);
+      h += `<button type="button" class="pk ${preta ? 'preta' : 'branca'}" data-pn="${n}" aria-label="${NOMES_NOTA[i % 12]} ${Math.floor(n / 12) - 1}">${AO.pc && letras[i] ? `<kbd>${letras[i]}</kbd>` : ''}${i % 12 === 0 ? `<i>Dó${Math.floor(n / 12) - 1}</i>` : ''}</button>`;
+    }
+    pz.innerHTML = h;
+  }
+  setHTML($('#ao-dica'), AO.pc
+    ? `Teclas <b>A S D F G H J K</b> são as brancas e <b>W E T Y U</b> as pretas. <b>Z</b>/<b>X</b> trocam a oitava (agora ${AO.oit}), <b>C</b>/<b>V</b> a força (${AO.forca}), <b>espaço</b> segura as notas. Os números continuam disparando efeitos.`
+    : 'Toque nas teclas aqui, ligue o teclado do PC ou conecte um teclado MIDI.');
+  const tp = procAtual(), cfg = tp && TRILHA.CLIMAS[tp.clima];
+  $('#ao-escala').closest('label').title = cfg ? `Escala de ${cfg.nome}` : 'Ligue a trilha viva pra ter uma escala';
+  setHTML($('#ao-midi'), MIDI.nomes.length ? `🎹 Conectado: <b>${MIDI.nomes.map(esc).join(', ')}</b>`
+    : MIDI.erro === 'sem-suporte' ? 'Este navegador não fala com teclados MIDI. Use o app do PC, o Chrome ou o Edge.'
+    : MIDI.erro === 'negado' ? 'O navegador não deixou usar o MIDI. Libere nas permissões do site.'
+    : location.protocol === 'http:' && !/^(localhost|127\.)/.test(location.hostname) ? 'Pra usar teclado MIDI, abra a mesa pelo app do PC ou em localhost.'
+    : 'Nenhum teclado MIDI conectado. Se plugar um, ele aparece aqui sozinho.');
+  TRILHA.carregaInst(AO.inst);
+}
+function inputMusica(ev) {
+  const t = ev.target;
+  if (t.id === 'tv-tensao') { $('#tv-tensao-o').textContent = t.value; mandaTensao(clampN(t.value, 0, 100, 30), false); return true; }
+  if (t.id === 'ao-vol') { AO.vol = clampN(t.value, 0, 100, 80); salvaAo(); $('#ao-vol-o').textContent = t.value; return true; }
+  return false;
+}
+document.addEventListener('change', ev => {
+  const t = ev.target;
+  if (t.id === 'ao-inst') { soltaTudoAo(); AO.inst = t.value; salvaAo(); ac(); TRILHA.carregaInst(AO.inst); if (S.mestre) api('midi', { inst: AO.inst, ev: [] }).catch(() => {}); }
+  else if (t.id === 'ao-pc') { AO.pc = t.checked; salvaAo(); soltaTudoAo(); renderAoVivo(true); }
+  else if (t.id === 'ao-escala') { AO.escala = t.checked; salvaAo(); }
+  else if (t.id === 'tv-tensao') mandaTensao(clampN(t.value, 0, 100, 30), true);
+});
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-tvclima],[data-tvt]'); if (!b) return;
+  if (b.dataset.tvclima) escolheClima(b.dataset.tvclima);
+  else { const v = +b.dataset.tvt; $('#tv-tensao').value = v; $('#tv-tensao-o').textContent = v; if (!procAtual()) toast('Escolha um clima primeiro.'); mandaTensao(v, true); }
+});
+// piano na tela: dá pra tocar com o mouse ou o dedo (deslizando também)
+let dedo = null;
+document.addEventListener('pointerdown', ev => {
+  const k = ev.target.closest('#ao-piano [data-pn]'); if (!k) return;
+  ev.preventDefault(); dedo = +k.dataset.pn; aoOn('t', dedo, AO.forca);
+  try { k.releasePointerCapture(ev.pointerId); } catch {}
+});
+document.addEventListener('pointerover', ev => {
+  if (dedo == null || !(ev.buttons & 1)) return;
+  const k = ev.target.closest('#ao-piano [data-pn]'); if (!k || +k.dataset.pn === dedo) return;
+  aoOff('t', dedo); dedo = +k.dataset.pn; aoOn('t', dedo, AO.forca);
+});
+document.addEventListener('pointerup', () => { if (dedo != null) { aoOff('t', dedo); dedo = null; } });
+document.addEventListener('pointercancel', () => { if (dedo != null) { aoOff('t', dedo); dedo = null; } });
+
+/* ================= convite: QR code pros celulares ================= */
+let REDE = null;
+async function enderecoMesa() {
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  if (!local) return { url: location.origin, apk: false, rede: true };
+  try { if (!REDE) REDE = await (await fetch('/api/rede', { cache: 'no-store' })).json(); } catch { return null; }
+  const ip = (REDE.ips || [])[0]; if (!ip) return null;
+  return { url: `http://${ip.ip}:${REDE.porta}`, apk: REDE.apk, outros: REDE.ips.slice(1) };
+}
+function qrSvg(txt) {
+  try { const q = qrcode(0, 'M'); q.addData(txt); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch { return ''; }
+}
+async function mostraConvite() {
+  const box = $('#mi-convite'); if (!box) return;
+  const e = await enderecoMesa();
+  if (!e) { setHTML(box, '<p class="small dim">Não achei este computador na rede. Confira se o Wi-Fi está ligado.</p>'); return; }
+  const link = `${e.url}/#mesa-${S.code}`;
+  setHTML(box, `<div class="convite"><div class="qr">${qrSvg(link)}</div><div class="stack"><span class="lbl">Aponte a câmera do celular</span><code class="link-mesa">${esc(link)}</code>
+    <div class="btn-row"><button type="button" class="btn sm" data-copiar="${esc(link)}">Copiar link</button></div>
+    ${e.apk ? `<p class="small dim">No Android dá pra instalar o app, que acha a mesa sozinho: <a href="${esc(e.url)}/mesaviva.apk">${esc(e.url)}/mesaviva.apk</a></p>` : ''}
+    ${(e.outros || []).length ? `<p class="small dim">Não abriu? Tente: ${e.outros.map(o => esc(`http://${o.ip}:${REDE.porta}`)).join(' ou ')}</p>` : ''}
+    <p class="small dim">O celular tem que estar no mesmo Wi-Fi deste computador.</p></div></div>`);
+}
 
 if (PREVIEW) document.body.classList.add('preview');
 montaHome(); pintaSom(); renderInstalar(); rota();

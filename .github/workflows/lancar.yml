@@ -1,0 +1,101 @@
+# Testa o servidor, compila o app do celular e, quando a versão do package.json ainda
+# não tem release, publica o instalador do Windows (com o APK dentro) e o APK no GitHub Releases.
+# O app do PC procura essas versões e se atualiza sozinho.
+name: Lançar versão
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      nova: ${{ steps.v.outputs.nova }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Testar o servidor e a trilha viva
+        run: node scripts/teste.js
+      - name: Conferir a sintaxe do site
+        run: for f in public/*.js electron/*.js server.js; do node --check "$f"; done
+      - id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "v$V já existe."
+          else
+            echo "nova=1" >> "$GITHUB_OUTPUT"
+          fi
+
+  celular:
+    runs-on: ubuntu-latest
+    needs: versao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compilar o APK
+        run: |
+          set -o pipefail
+          gradle -p android assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+      - name: Mostrar o erro (se deu ruim)
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong|Could not|> " build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+      - run: |
+          mkdir -p saida
+          cp android/app/build/outputs/apk/release/app-release.apk "saida/MesaViva-Android-${{ needs.versao.outputs.version }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk saida/MesaViva.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: saida/*.apk
+
+  windows:
+    runs-on: windows-latest
+    needs: [versao, celular]
+    if: needs.versao.outputs.nova == '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+      # o instalador leva o APK junto, pra o PC do mestre servir o app pros celulares
+      - shell: bash
+        run: mkdir -p vendor && cp apk/MesaViva.apk vendor/MesaViva.apk
+      - run: npm install
+      - run: npx electron-builder --win nsis --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publicar-apk:
+    runs-on: ubuntu-latest
+    needs: [versao, windows]
+    if: needs.versao.outputs.nova == '1'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "v${{ needs.versao.outputs.version }}" MesaViva-Android-*.apk MesaViva.apk --clobber --repo "${{ github.repository }}"

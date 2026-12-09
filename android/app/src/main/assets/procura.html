@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mesa Viva</title>
+<style>
+  :root{color-scheme:dark;--void:#08070B;--ash:#121017;--ash2:#1A1720;--line:#2D2834;--line2:#4B4254;--bone:#ECE6DA;--dim:#9D94A4;--blood:#C8152F;--blood-hi:#FF3B55;--veil:#8E6CFF;--ember:#E8A33D}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:radial-gradient(120% 60% at 50% -10%,#1E0F22 0%,rgba(30,15,34,0) 60%),var(--void);color:var(--bone);font-family:system-ui,-apple-system,Roboto,sans-serif;padding:28px 18px 40px}
+  h1{font-family:'Courier New',monospace;font-weight:400;letter-spacing:.12em;text-transform:uppercase;font-size:26px;margin:0 0 4px}
+  h1 b{color:var(--blood-hi);font-weight:400}
+  .sub{color:var(--dim);margin:0 0 22px;font-size:15px}
+  .lbl{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:700}
+  .card{background:linear-gradient(180deg,var(--ash2),var(--ash));border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px}
+  .pc{display:flex;flex-direction:column;gap:10px}
+  .pc h2{margin:0;font-size:18px;font-weight:600}
+  .pc small{color:var(--dim)}
+  button{font:inherit;color:inherit;cursor:pointer}
+  .mesa{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;border:1px solid var(--line2);background:var(--void);border-radius:6px;padding:12px 14px;min-height:56px}
+  .mesa b{font-size:17px}
+  .mesa code{font-family:'Courier New',monospace;color:var(--ember);letter-spacing:.15em;font-size:16px}
+  .mesa.ultima{border-color:var(--blood);box-shadow:0 0 18px -6px var(--blood)}
+  .btn{border:1px solid var(--line2);background:var(--ash2);border-radius:6px;padding:12px 16px;min-height:48px;font-weight:600}
+  .btn.pri{background:var(--blood);border-color:var(--blood);color:#fff}
+  .linha{display:flex;gap:8px;flex-wrap:wrap}
+  input{font:inherit;color:inherit;background:var(--void);border:1px solid var(--line2);border-radius:6px;padding:12px;min-height:48px;flex:1;min-width:0}
+  .proc{display:flex;align-items:center;gap:10px;color:var(--dim);margin:6px 0 16px}
+  .gira{width:18px;height:18px;border:2px solid var(--line2);border-top-color:var(--blood-hi);border-radius:50%;animation:g 0.9s linear infinite}
+  @keyframes g{to{transform:rotate(360deg)}}
+  .aviso{border-color:var(--blood);color:#ffd6dc}
+  .dica{color:var(--dim);font-size:14px;line-height:1.45}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+  <h1>Mesa <b>Viva</b></h1>
+  <p class="sub">Procurando a mesa do mestre no seu Wi-Fi.</p>
+
+  <div class="card aviso" id="erro" hidden>Perdi a conexão com o computador do mestre. Ele ainda está com a Mesa Viva aberta?</div>
+
+  <div class="proc" id="proc"><span class="gira"></span><span>Procurando…</span></div>
+  <div id="lista"></div>
+  <div class="card dica" id="nada" hidden>
+    Não achei nenhuma mesa. Confira se:
+    <br>• o celular está no <b>mesmo Wi-Fi</b> do computador do mestre;
+    <br>• a Mesa Viva está aberta lá;
+    <br>• o Windows deixou a Mesa Viva usar a rede (ele pergunta na primeira vez; marque "Redes privadas").
+  </div>
+  <div class="linha" style="margin:4px 0 22px"><button class="btn" id="denovo">Procurar de novo</button></div>
+
+  <div class="card">
+    <span class="lbl">Ou digite o endereço</span>
+    <p class="dica" style="margin:6px 0 10px">Aparece embaixo do QR code no computador do mestre. Ex.: 192.168.0.10:3000</p>
+    <form class="linha" id="manual" autocomplete="off">
+      <input id="end" inputmode="url" placeholder="192.168.0.10:3000" aria-label="Endereço">
+      <button class="btn pri" type="submit">Entrar</button>
+    </form>
+  </div>
+
+<script>
+'use strict';
+const App = window.MesaVivaApp;
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ult = (() => { try { return JSON.parse(App.ultima()); } catch { return {}; } })();
+const veioDeVolta = /lista|erro/.test(location.hash);
+if (location.hash === '#erro') $('#erro').hidden = false;
+if (ult.base) $('#end').value = ult.base.replace(/^https?:\/\//, '');
+let tentativas = 0;
+
+function procurar() {
+  $('#proc').hidden = false; $('#nada').hidden = true;
+  App.procurar();
+}
+window.achou = lista => {
+  $('#proc').hidden = true;
+  tentativas++;
+  // abriu o app agora e a última mesa está lá: entra direto
+  if (!veioDeVolta && tentativas === 1 && ult.base) {
+    const pc = lista.find(p => p.base === ult.base);
+    if (pc && (!ult.code || (pc.mesas || []).some(m => m.code === ult.code))) { App.abrir(pc.base, ult.code || ''); return; }
+  }
+  $('#nada').hidden = lista.length > 0;
+  $('#lista').innerHTML = lista.map(pc => `<div class="card pc"><div><h2>${esc(pc.nome || 'Computador do mestre')}</h2><small>${esc(pc.ip)}:${esc(pc.porta)}</small></div>
+    ${(pc.mesas || []).length ? pc.mesas.map(m => `<button class="mesa ${pc.base === ult.base && m.code === ult.code ? 'ultima' : ''}" data-base="${esc(pc.base)}" data-code="${esc(m.code)}"><b>${esc(m.nome)}</b><code>${esc(m.code)}</code></button>`).join('')
+      : `<button class="mesa" data-base="${esc(pc.base)}" data-code=""><b>Abrir a Mesa Viva</b><code>→</code></button>`}</div>`).join('');
+  // a rede às vezes demora pra acordar: tenta mais umas vezes sozinho
+  if (!lista.length && tentativas < 4) setTimeout(procurar, 1500);
+};
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-base]'); if (b) { App.abrir(b.dataset.base, b.dataset.code); return; }
+  if (ev.target.id === 'denovo') { tentativas = 9; procurar(); }
+});
+$('#manual').addEventListener('submit', ev => {
+  ev.preventDefault();
+  let v = $('#end').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (!v) return;
+  if (!/:\d+$/.test(v)) v += ':3000';
+  App.abrir('http://' + v, '');
+});
+procurar();
+</script>
+</body>
+</html>

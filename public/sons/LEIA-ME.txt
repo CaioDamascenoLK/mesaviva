@@ -1,0 +1,3 @@
+Instrumentos do banco FluidR3_GM (Frank Wen), convertidos por gleitz/midi-js-soundfonts.
+Licença Creative Commons Attribution 3.0: https://creativecommons.org/licenses/by/3.0/
+Uma nota gravada a cada 3 semitons, em mono 48 kbps (gerado por scripts/preparar-sons.sh).

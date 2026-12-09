@@ -1,13 +1,66 @@
 {
   "name": "mesa-viva",
-  "version": "1.0.0",
-  "description": "Mesa de RPG ao vivo: fichas, retratos, dados e tela de transmissão. Sem dependências.",
-  "main": "server.js",
+  "productName": "Mesa Viva",
+  "version": "1.1.0",
+  "description": "Mesa de RPG ao vivo: fichas, retratos, dados, trilha procedural com instrumentos de verdade e tela de transmissão.",
+  "author": "Caio Damasceno de Carvalho",
+  "main": "electron/main.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "app": "electron .",
+    "dist": "electron-builder --win nsis",
+    "lancar": "npm version minor --no-git-tag-version && git commit -am \"Nova versão\" && git push"
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.caio.mesaviva",
+    "productName": "Mesa Viva",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "server.js",
+      "electron/**/*",
+      "public/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "public/icon-512.png",
+      "artifactName": "MesaViva-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true
+    },
+    "extraResources": [
+      {
+        "from": "vendor",
+        "to": "vendor"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "CaioDamascenoLK",
+        "repo": "mesaviva",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CaioDamascenoLK/mesaviva.git"
   },
   "license": "MIT"
 }

@@ -37,6 +37,10 @@ const RX_COR = /^#[0-9a-fA-F]{6}$/;
 const MAX_AUDIO_BYTES = 40 * 1024 * 1024;
 const MAX_FAIXAS = 60;
 const MIME_AUDIO = { mp3: 'audio/mpeg', ogg: 'audio/ogg', flac: 'audio/flac', wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm', aac: 'audio/aac' };
+const CLIMAS_MUS = ['exploracao', 'misterio', 'tensao', 'combate', 'horror', 'taverna', 'nordico', 'descanso'];
+const INSTRUMENTOS = ['acoustic_grand_piano', 'cello', 'contrabass', 'viola', 'violin', 'tremolo_strings', 'pizzicato_strings', 'string_ensemble_1',
+  'choir_aahs', 'voice_oohs', 'timpani', 'taiko_drum', 'orchestral_harp', 'french_horn', 'trombone', 'flute', 'oboe', 'acoustic_guitar_nylon',
+  'fiddle', 'celesta', 'music_box', 'pad_2_warm', 'church_organ'];
 const TIPOS_NPC = ['inimigo', 'npc', 'aliado'];
 const VIDA_MODOS = ['barra', 'numeros', 'oculta'];
 const RX_ARQ_IMG = /^[a-f0-9]{8,40}\.(jpg|png|webp)$/;
@@ -107,6 +111,7 @@ function garante(m) {
   if (!Array.isArray(m.ambSons)) m.ambSons = [];
   if (!isObj(m.vol)) m.vol = { musica: 0.8, amb: 0.6, efeitos: 1 };
   if (m.chefe === undefined) m.chefe = null;
+  if (m.proc === undefined) m.proc = null;
   if (!Array.isArray(m.momentos)) m.momentos = [];
   if (!Array.isArray(m.cenas)) m.cenas = [];
   if (m.cenaAtiva === undefined) m.cenaAtiva = null;
@@ -193,7 +198,7 @@ function mesaPublica(m, mestre) {
   if (m.chefe) { const { trilhaAntes: _t, ...ch } = m.chefe; chefe = ch; }
   return {
     code: m.code, nome: m.nome, sistema: m.sistema, custom: m.custom, criadoEm: m.criadoEm, pedido, iniciativa: m.iniciativa,
-    efeito: m.efeito, ambiente: m.ambiente || null, palco: m.palco, trilha: m.trilha, ambSons: m.ambSons, vol: m.vol, chefe,
+    efeito: m.efeito, ambiente: m.ambiente || null, palco: m.palco, trilha: m.trilha, proc: m.proc, ambSons: m.ambSons, vol: m.vol, chefe,
     faixas: mestre ? m.faixas : m.faixas.map(({ nome: _n, ...f }) => f),
     momentos: mestre ? m.momentos : undefined, agora: Date.now()
   };
@@ -688,8 +693,36 @@ const ACOES = {
     else {
       const f = m.faixas.find(x => x.id === d.faixa); if (!f) throw erro(404, 'Essa faixa não existe mais.');
       m.trilha = { faixa: f.id, ts: Date.now() - Math.max(0, Number(d.de) || 0) * 1000, loop: f.loop };
+      m.proc = null;
     }
     marcar(m); difundirMesa(m);
+    return { ok: true };
+  },
+  // trilha procedural: só o estado viaja; cada aparelho gera as mesmas notas a partir da semente e do relógio
+  'proc.set'(m, ctx, d) {
+    soMestre(ctx);
+    const agora = Date.now();
+    if (d.clima === null) { m.proc = null; marcar(m); difundirMesa(m); return { ok: true }; }
+    const tens = d.tensao === undefined ? (m.proc ? m.proc.tensao : 30) : inteiro(d.tensao, 0, 100, 30);
+    const clima = d.clima === undefined ? (m.proc && m.proc.clima) : (CLIMAS_MUS.includes(d.clima) ? d.clima : null);
+    if (!clima) throw erro(400, 'Escolha um clima.');
+    if (!m.proc || m.proc.clima !== clima || d.recomecar) {
+      m.proc = { clima, tensao: tens, tAnt: tens, tsT: agora, ts: agora + 900, semente: crypto.randomInt(1, 2147483647) };
+      m.trilha = null;
+    } else if (tens !== m.proc.tensao) {
+      // a mudança vale a partir do próximo compasso que ainda não foi agendado em nenhum aparelho
+      m.proc = { ...m.proc, tAnt: m.proc.tensao, tensao: tens, tsT: agora };
+    }
+    marcar(m); difundirMesa(m);
+    return { ok: true };
+  },
+  // notas tocadas ao vivo pelo mestre (teclado MIDI ou do PC): repassa direto, não salva nada
+  midi(m, ctx, d) {
+    soMestre(ctx);
+    const inst = INSTRUMENTOS.includes(d.inst) ? d.inst : 'acoustic_grand_piano';
+    const ev = (Array.isArray(d.ev) ? d.ev : []).slice(0, 64).map(e => Array.isArray(e) ? [e[0] ? 1 : 0, inteiro(e[1], 0, 127), inteiro(e[2], 0, 127), inteiro(e[3], 0, 2000)] : null).filter(Boolean);
+    const vol = Math.max(0, Math.min(1, Number(d.vol) || 0.8));
+    difundir(m, { tipo: 'midi', inst, ev, vol, eco: texto(d.eco, 24) });
     return { ok: true };
   },
   'som.amb'(m, ctx, d) {
@@ -723,7 +756,7 @@ const ACOES = {
     const antes = m.chefe ? m.chefe.trilhaAntes : (m.trilha ? { faixa: m.trilha.faixa, loop: m.trilha.loop } : null);
     m.chefe = { npcId: n.id, fase: 1, ts: agora, tsFase: 0, derrotado: false, tsDerrota: 0, frase: '', trilhaAntes: antes || null };
     const mus = n.chefe.musica && m.faixas.find(f => f.id === n.chefe.musica);
-    if (mus) m.trilha = { faixa: mus.id, ts: agora + 1800, loop: mus.loop };
+    if (mus) { m.trilha = { faixa: mus.id, ts: agora + 1800, loop: mus.loop }; m.proc = null; }
     const se = n.chefe.somEntrada && m.faixas.find(f => f.id === n.chefe.somEntrada);
     if (se) difundir(m, { tipo: 'somUnico', e: { faixa: se.id, url: se.url, vol: se.vol, ts: agora } });
     marcar(m); difundirNpcs(m); difundirMesa(m);
@@ -770,7 +803,8 @@ const ACOES = {
     const mo = {
       id: segredo(6), nome: texto(d.nome, 40).trim() || 'Momento', comCena: d.comCena !== false, cenaAtiva: m.cenaAtiva,
       ambiente: m.ambiente ? { lista: [...m.ambiente.lista], intensidade: m.ambiente.intensidade } : null,
-      filtro: m.palco.filtro, trilha: m.trilha ? { faixa: m.trilha.faixa } : null, ambSons: m.ambSons.map(a => a.id)
+      filtro: m.palco.filtro, trilha: m.trilha ? { faixa: m.trilha.faixa } : null, ambSons: m.ambSons.map(a => a.id),
+      proc: m.proc ? { clima: m.proc.clima, tensao: m.proc.tensao } : null
     };
     m.momentos.push(mo);
     marcar(m); difundirMesa(m);
@@ -786,6 +820,12 @@ const ACOES = {
     const f = mo.trilha && m.faixas.find(x => x.id === mo.trilha.faixa);
     if (f) { if (!m.trilha || m.trilha.faixa !== f.id) m.trilha = { faixa: f.id, ts: agora, loop: f.loop }; }
     else m.trilha = null;
+    if (mo.proc && CLIMAS_MUS.includes(mo.proc.clima)) {
+      const t = inteiro(mo.proc.tensao, 0, 100, 30);
+      if (m.proc && m.proc.clima === mo.proc.clima) { if (m.proc.tensao !== t) m.proc = { ...m.proc, tAnt: m.proc.tensao, tensao: t, tsT: agora }; }
+      else m.proc = { clima: mo.proc.clima, tensao: t, tAnt: t, tsT: agora, ts: agora + 900, semente: crypto.randomInt(1, 2147483647) };
+      m.trilha = null;
+    } else if (f || mo.proc === null) m.proc = null;
     m.ambSons = (mo.ambSons || []).filter(id => m.faixas.some(x => x.id === id)).map(id => m.ambSons.find(a => a.id === id) || { id, ts: agora });
     marcar(m); difundirCenas(m); difundirMesa(m);
     return { ok: true };
@@ -905,7 +945,9 @@ function servirAudio(req, res, url) {
     fs.createReadStream(arq).pipe(res);
   });
 }
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+// o app do PC traz junto o APK do celular, pra os jogadores baixarem direto do computador do mestre
+function apkArq() { const a = process.env.MESAVIVA_APK; try { return a && fs.statSync(a).isFile() ? a : null; } catch { return null; } }
+const TIPOS = { '.mp3': 'audio/mpeg', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 function estatico(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/' || !path.extname(rel)) rel = '/index.html';
@@ -913,7 +955,7 @@ function estatico(req, res, url) {
   if (!arq.startsWith(PUBLICO + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(arq, (e, buf) => {
     if (e) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Não encontrado'); }
-    res.writeHead(200, { 'content-type': TIPOS[path.extname(arq)] || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+    res.writeHead(200, { 'content-type': TIPOS[path.extname(arq)] || 'application/octet-stream', 'cache-control': rel.startsWith('/sons/') ? 'public, max-age=2592000' : 'no-cache', 'x-content-type-options': 'nosniff' });
     res.end(req.method === 'HEAD' ? undefined : buf);
   });
 }
@@ -937,6 +979,13 @@ const servidor = http.createServer(async (req, res) => {
       });
     }
     if (req.method === 'GET' && url.pathname === '/api/hora') return json(res, 200, { agora: Date.now() });
+    if (req.method === 'GET' && url.pathname === '/api/rede') return json(res, 200, { porta: PORTA_ATUAL, ips: ipsLocais(), apk: !!apkArq(), app: process.env.MESAVIVA_APP || null });
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/mesaviva.apk') {
+      const arq = apkArq(); if (!arq) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'content-type': 'application/vnd.android.package-archive', 'content-length': fs.statSync(arq).size, 'content-disposition': 'attachment; filename="MesaViva.apk"' });
+      if (req.method === 'HEAD') return res.end();
+      return fs.createReadStream(arq).pipe(res);
+    }
     if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname.startsWith('/audio/')) return servirAudio(req, res, url);
     if (req.method === 'POST' && url.pathname === '/api/upload') return await receberUpload(req, res, url);
     if (req.method === 'POST' && url.pathname === '/api/acao') return json(res, 200, executar(await lerCorpo(req)));
@@ -949,11 +998,62 @@ const servidor = http.createServer(async (req, res) => {
   }
 });
 servidor.keepAliveTimeout = 65000;
-servidor.listen(PORT, () => {
-  console.log('\n  Mesa Viva rodando!\n');
-  console.log('  Neste computador:  http://localhost:' + PORT);
-  for (const lista of Object.values(os.networkInterfaces())) for (const a of lista || []) {
-    if (a.family === 'IPv4' && !a.internal) console.log('  Na mesma rede:     http://' + a.address + ':' + PORT);
+
+/* ---------- rede local ---------- */
+function ipsLocais() {
+  const out = [];
+  for (const [nome, lista] of Object.entries(os.networkInterfaces())) for (const a of lista || []) {
+    if (a.family !== 'IPv4' || a.internal) continue;
+    // adaptadores virtuais (VirtualBox, WSL, VPN) quase nunca são a rede onde os celulares estão
+    const virtual = /vethernet|virtual|vmware|vbox|hyper-v|wsl|loopback|tailscale|zerotier|hamachi|radmin/i.test(nome) || a.address.startsWith('169.254.');
+    out.push({ ip: a.address, nome, virtual });
   }
-  console.log('\n  Mesas salvas em: ' + DADOS + '\n');
-});
+  return out.sort((x, y) => x.virtual - y.virtual || (y.ip.startsWith('192.168.') - x.ip.startsWith('192.168.')));
+}
+let PORTA_ATUAL = PORT;
+// O app do celular grita "MESAVIVA?" por broadcast nesta porta e quem tiver uma mesa responde.
+const PORTA_ACHAR = 47830;
+function abrirDescoberta(nomePc) {
+  try {
+    const dgram = require('dgram'), sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    sock.on('message', (msg, rinfo) => {
+      if (!String(msg).startsWith('MESAVIVA?')) return;
+      const lista = [...mesas.values()].sort((a, b) => (b.atualizadoEm || 0) - (a.atualizadoEm || 0)).slice(0, 5).map(m => ({ code: m.code, nome: m.nome }));
+      const r = Buffer.from(JSON.stringify({ mesaviva: 1, nome: nomePc, porta: PORTA_ATUAL, mesas: lista }));
+      sock.send(r, rinfo.port, rinfo.address);
+    });
+    sock.on('error', e => console.log('  (descoberta na rede desligada: ' + e.code + ')'));
+    sock.bind(PORTA_ACHAR);
+    return sock;
+  } catch { return null; }
+}
+
+// Começa o servidor. Se a porta estiver ocupada, tenta as próximas.
+function iniciar(porta = PORT, { tentativas = 10, quieto = false } = {}) {
+  return new Promise((ok, falhou) => {
+    const tenta = (p, resta) => {
+      const err = e => {
+        servidor.off('listening', ouvindo);
+        if (e.code === 'EADDRINUSE' && resta > 0) return tenta(p + 1, resta - 1);
+        falhou(e);
+      };
+      const ouvindo = () => {
+        servidor.off('error', err);
+        PORTA_ATUAL = p;
+        abrirDescoberta(os.hostname());
+        if (!quieto) {
+          console.log('\n  Mesa Viva rodando!\n');
+          console.log('  Neste computador:  http://localhost:' + p);
+          for (const a of ipsLocais()) console.log('  Na mesma rede:     http://' + a.ip + ':' + p + (a.virtual ? '  (adaptador virtual)' : ''));
+          console.log('\n  Mesas salvas em: ' + DADOS + '\n');
+        }
+        ok(p);
+      };
+      servidor.once('error', err); servidor.once('listening', ouvindo);
+      servidor.listen(p);
+    };
+    tenta(porta, tentativas);
+  });
+}
+module.exports = { iniciar, ipsLocais, porta: () => PORTA_ATUAL, salvarAgora: () => salvar() };
+if (require.main === module) iniciar(PORT, { tentativas: 0 }).catch(e => { console.error('Não consegui abrir a porta ' + PORT + ': ' + e.message); process.exit(1); });

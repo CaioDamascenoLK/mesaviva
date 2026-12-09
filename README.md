@@ -2,9 +2,35 @@
 
 Site de mesa de RPG ao vivo: o mestre abre uma mesa, os jogadores entram pelo celular com um código, e tudo (fichas, vida, sanidade, dados) aparece na hora pra todo mundo. Tem tela de transmissão pro OBS no estilo das campanhas de Ordem Paranormal, e o mestre controla tudo que aparece e toca nela.
 
-Não precisa de conta nem de login. Não precisa instalar nada além do Node.js.
+Não precisa de conta nem de login.
 
-## Como rodar
+## Baixar
+
+Na página de [Releases](https://github.com/CaioDamascenoLK/mesaviva/releases/latest):
+
+- **MesaViva-Setup.exe** (Windows): o app do mestre. Instala com um clique, já vem com o servidor dentro e se atualiza sozinho. Na primeira vez o Windows pergunta se a Mesa Viva pode usar a rede: deixe marcado **Redes privadas**, senão os celulares não acham a mesa.
+- **MesaViva.apk** (Android): o app dos jogadores. Acha a mesa sozinho no Wi-Fi, abre em tela cheia, deixa a tela acesa e vibra nos sustos. Os jogadores também podem baixar o APK direto do PC do mestre: o QR code da aba **Mesa** leva até ele.
+- **iPhone:** pelo Safari mesmo (a Apple não deixa instalar app fora da loja). Aponte a câmera pro QR code e depois use **Compartilhar → Adicionar à Tela de Início**.
+
+## Trilha viva (música procedural)
+
+Na aba **Palco**, o mestre escolhe um clima (Exploração, Mistério, Tensão, Combate, Horror, Taverna, Épico nórdico, Descanso) e mexe no slider de **tensão**. A música é gerada na hora com **instrumentos gravados de verdade** (violoncelo, contrabaixo, violinos, coral, tímpanos, tambores de guerra, harpa, trompa, flauta…) e os instrumentos entram e saem conforme a tensão sobe.
+
+Ela toca igual e no mesmo compasso em todos os celulares e na transmissão. Nenhum áudio passa pela rede: o servidor só manda o clima, a tensão e uma "semente", e cada aparelho gera as mesmas notas.
+
+Trocar de clima faz a passagem sozinha. Os **Momentos** guardam o clima e a tensão junto com o resto.
+
+## Tocar ao vivo (teclado MIDI ou do PC)
+
+Também no **Palco**, o mestre pode tocar por cima da trilha com qualquer instrumento:
+
+- **Teclado MIDI:** é só plugar no PC (funciona no app do PC, no Chrome e no Edge). Pedal de sustain funciona.
+- **Teclado do PC:** ligue "Tocar com o teclado do PC". **A S D F G H J K** são as notas brancas, **W E T Y U** as pretas, **Z/X** trocam a oitava, **C/V** a força e **espaço** segura as notas. Os números continuam disparando os efeitos.
+- **Na tela:** dá pra tocar no tecladinho com o mouse ou o dedo.
+
+Com "Corrigir as notas pra escala", qualquer nota cai na escala do clima que está tocando. O que o mestre toca sai em todos os aparelhos e na transmissão.
+
+## Rodar sem instalar (Node.js)
 
 1. Instale o **Node.js 18 ou mais novo**: https://nodejs.org (no Raspberry: `sudo apt install nodejs`).
 2. Abra um terminal dentro desta pasta e rode:
@@ -101,6 +127,8 @@ Cada mesa é salva em `dados/CODIGO.json`. As imagens (retratos, cenas, NPCs, ar
 
 Pra guardar em outro lugar: `DADOS_DIR=/caminho/da/pasta node server.js`.
 
+No app do PC, a pasta é `%APPDATA%\Mesa Viva\dados` (menu **Mesa → Abrir a pasta das mesas**). Pra levar as mesas do site pro app, copie o conteúdo da pasta `dados` antiga pra lá com o app fechado.
+
 ## Deixar rodando sempre (Raspberry/Linux)
 
 ```
@@ -108,3 +136,15 @@ sudo npm install -g pm2
 pm2 start server.js --name mesa-viva
 pm2 save && pm2 startup
 ```
+
+## Para desenvolver
+
+- `node server.js` liga só o servidor (o site continua funcionando sozinho, como antes).
+- `npm install` e `npm run app` abrem o app do PC.
+- `android/` é o app do celular (Kotlin, sem dependências). O GitHub compila tudo quando a versão do `package.json` muda; `node scripts/teste.js` é o teste rápido do servidor.
+- `scripts/preparar-sons.sh` gera `public/sons/` a partir do banco de sons.
+
+## Créditos
+
+- Instrumentos: banco **FluidR3_GM** de Frank Wen, convertido por [gleitz/midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), licença [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- QR code: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) de Kazuhiko Arase, licença MIT.
