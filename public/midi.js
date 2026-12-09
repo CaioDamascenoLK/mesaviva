@@ -58,7 +58,7 @@ const LER_MIDI = (() => {
           if (mt === 0x03 && !nome && tr === 0) { nome = new TextDecoder('latin1').decode(new Uint8Array(d.buffer, d.byteOffset + p, ml)).trim(); }
           if (mt === 0x2f) { p += ml; break; }
           p += ml; status = 0;
-        } else if (status === 0xf0 || status === 0xf7) { p += vlq(); status = 0; }
+        } else if (status === 0xf0 || status === 0xf7) { const l = vlq(); p += l; status = 0; } // (p += vlq() leria o p antigo)
         else if (tipo === 0x90 || tipo === 0x80) { const n = d.getUint8(p++), v = d.getUint8(p++); eventos.push({ tick, tr, k: tipo === 0x90 && v > 0 ? 'on' : 'off', ch, n, v }); }
         else if (tipo === 0xc0) { eventos.push({ tick, tr, k: 'prog', ch, prog: d.getUint8(p++) }); }
         else if (tipo === 0xb0) { const c = d.getUint8(p++), v = d.getUint8(p++); if (c === 64) eventos.push({ tick, tr, k: 'pedal', ch, on: v >= 64 }); else if (c === 7) eventos.push({ tick, tr, k: 'vol', ch, v }); }

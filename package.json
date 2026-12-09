@@ -1,7 +1,7 @@
 {
   "name": "mesa-viva",
   "productName": "Mesa Viva",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Mesa de RPG ao vivo: fichas, retratos, dados, trilha procedural com instrumentos de verdade e tela de transmissão.",
   "author": "Caio Damasceno de Carvalho",
   "main": "electron/main.js",
