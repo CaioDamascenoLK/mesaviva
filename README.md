@@ -147,4 +147,5 @@ pm2 save && pm2 startup
 ## Créditos
 
 - Instrumentos: banco **FluidR3_GM** de Frank Wen, convertido por [gleitz/midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts), licença [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- Leitura de QR code no app Android: [jsQR](https://github.com/cozmo/jsQR), licença Apache 2.0.
 - QR code: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) de Kazuhiko Arase, licença MIT.

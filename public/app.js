@@ -3429,7 +3429,7 @@ async function mostraConvite() {
   const e = await enderecoMesa();
   if (!e) { setHTML(box, '<p class="small dim">Não achei este computador na rede. Confira se o Wi-Fi está ligado.</p>'); return; }
   const link = `${e.url}/#mesa-${S.code}`;
-  setHTML(box, `<div class="convite"><div class="qr">${qrSvg(link)}</div><div class="stack"><span class="lbl">Aponte a câmera do celular</span><code class="link-mesa">${esc(link)}</code>
+  setHTML(box, `<div class="convite"><div class="qr">${qrSvg(link)}</div><div class="stack"><span class="lbl">Aponte a câmera do celular</span><span class="small dim">No app Android, toque em <b>Escanear o QR code da mesa</b>.</span><code class="link-mesa">${esc(link)}</code>
     <div class="btn-row"><button type="button" class="btn sm" data-copiar="${esc(link)}">Copiar link</button></div>
     ${e.apk ? `<p class="small dim">No Android dá pra instalar o app, que acha a mesa sozinho: <a href="${esc(e.url)}/mesaviva.apk">${esc(e.url)}/mesaviva.apk</a></p>` : ''}
     ${(e.outros || []).length ? `<p class="small dim">Não abriu? Tente: ${e.outros.map(o => esc(`http://${o.ip}:${REDE.porta}`)).join(' ou ')}</p>` : ''}

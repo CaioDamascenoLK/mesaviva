@@ -31,11 +31,19 @@
   .aviso{border-color:var(--blood);color:#ffd6dc}
   .dica{color:var(--dim);font-size:14px;line-height:1.45}
   [hidden]{display:none!important}
+  .scan-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;font-size:17px;margin:0 0 18px}
+  .scan-btn svg{width:24px;height:24px}
+  #scan{position:fixed;inset:0;background:#000;z-index:10;display:flex;flex-direction:column}
+  #scan video{flex:1;width:100%;object-fit:cover;min-height:0}
+  #scan .mira{position:absolute;left:50%;top:45%;width:64vmin;height:64vmin;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.85);border-radius:18px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}
+  #scan .barra{padding:16px 18px calc(16px + env(safe-area-inset-bottom));background:var(--void);display:flex;flex-direction:column;gap:10px;text-align:center;color:var(--dim)}
 </style>
 </head>
 <body>
   <h1>Mesa <b>Viva</b></h1>
   <p class="sub">Procurando a mesa do mestre no seu Wi-Fi.</p>
+
+  <button class="btn pri scan-btn" id="escanear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg>Escanear o QR code da mesa</button>
 
   <div class="card aviso" id="erro" hidden>Perdi a conexão com o computador do mestre. Ele ainda está com a Mesa Viva aberta?</div>
 
@@ -58,6 +66,13 @@
     </form>
   </div>
 
+<div id="scan" hidden>
+  <video id="cam" playsinline muted></video>
+  <div class="mira"></div>
+  <div class="barra"><span id="scan-txt">Aponte pro QR code que aparece na aba Mesa do computador do mestre.</span><button class="btn" id="scan-fechar">Cancelar</button></div>
+</div>
+<canvas id="quadro" hidden></canvas>
+<script src="jsQR.js"></script>
 <script>
 'use strict';
 const App = window.MesaVivaApp;
@@ -99,6 +114,54 @@ $('#manual').addEventListener('submit', ev => {
   if (!/:\d+$/.test(v)) v += ':3000';
   App.abrir('http://' + v, '');
 });
+/* ---------- escanear o QR code ---------- */
+let stream = null, lendo = 0;
+function linkDaMesa(txt) {
+  // http://192.168.0.10:3000/#mesa-ABCDE  ou  mesaviva://192.168.0.10:3000/ABCDE
+  try {
+    const u = new URL(txt.trim().replace(/^mesaviva:\/\//i, 'http://'));
+    if (!/^https?:$/.test(u.protocol) || !u.hostname) return null;
+    const m = /mesa-([A-Z0-9]{4,8})/i.exec(u.hash) || /^\/([A-Z0-9]{4,8})$/i.exec(u.pathname) || /tela-([A-Z0-9]{4,8})/i.exec(u.hash);
+    return { base: u.protocol + '//' + u.host, code: m ? m[1].toUpperCase() : '' };
+  } catch { return null; }
+}
+async function abrirScan() {
+  $('#scan').hidden = false; $('#scan-txt').textContent = 'Aponte pro QR code que aparece na aba Mesa do computador do mestre.';
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+  } catch (e) {
+    $('#scan-txt').textContent = 'Não consegui abrir a câmera. Permita o uso da câmera pra Mesa Viva nas configurações do Android.';
+    return;
+  }
+  const v = $('#cam'); v.srcObject = stream; await v.play().catch(() => {});
+  const cv = $('#quadro'), cx = cv.getContext('2d', { willReadFrequently: true });
+  const passo = () => {
+    if (!stream) return;
+    if (v.videoWidth) {
+      const k = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight));
+      cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+      cx.drawImage(v, 0, 0, cv.width, cv.height);
+      const r = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height, { inversionAttempts: 'dontInvert' });
+      if (r && r.data) {
+        const l = linkDaMesa(r.data);
+        if (l) { fecharScan(); $('#scan-txt').textContent = 'Achei!'; App.abrir(l.base, l.code); return; }
+        $('#scan-txt').textContent = 'Esse QR code não é de uma Mesa Viva.';
+      }
+    }
+    lendo = setTimeout(passo, 160);
+  };
+  passo();
+}
+function fecharScan() {
+  clearTimeout(lendo);
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  $('#scan').hidden = true;
+}
+$('#escanear').addEventListener('click', abrirScan);
+$('#scan-fechar').addEventListener('click', fecharScan);
+document.addEventListener('visibilitychange', () => { if (document.hidden) fecharScan(); });
+if (location.hash === '#scan') abrirScan();
+
 procurar();
 </script>
 </body>

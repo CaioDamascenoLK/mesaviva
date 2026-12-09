@@ -1,6 +1,8 @@
 package com.caio.mesaviva
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -35,12 +37,16 @@ import java.net.SocketTimeoutException
 class MainActivity : Activity() {
     companion object {
         const val PORTA_ACHAR = 47830
-        const val PROCURA = "file:///android_asset/procura.html"
+        // As telas do próprio app são servidas num endereço https falso: a câmera (pro QR code)
+        // só funciona em página "segura", e file:// não conta.
+        const val HOST_APP = "app.mesaviva"
+        const val PROCURA = "https://$HOST_APP/procura.html"
     }
 
     private lateinit var web: WebView
     private var escolhaArquivo: ValueCallback<Array<Uri>>? = null
     private val prefs by lazy { getSharedPreferences("mesaviva", Context.MODE_PRIVATE) }
+    private var pedidoCamera: PermissionRequest? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,21 +69,36 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                 val u = req.url
                 // a lista de mesas e o site do PC ficam aqui; o resto (links de fora) vai pro navegador
-                if (u.scheme == "file" || u.host == Uri.parse(prefs.getString("base", "") ?: "").host) return false
+                if (u.host == HOST_APP || u.host == Uri.parse(prefs.getString("base", "") ?: "").host) return false
                 if (u.scheme == "http" || u.scheme == "https") {
                     try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: Exception) { }
                     return true
                 }
                 return true
             }
+            override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
+                if (req.url.host != HOST_APP) return null
+                val nome = (req.url.path ?: "").trimStart('/').ifEmpty { "procura.html" }
+                if (nome.contains("..")) return null
+                val tipo = when { nome.endsWith(".html") -> "text/html"; nome.endsWith(".js") -> "text/javascript"; else -> "application/octet-stream" }
+                return try { WebResourceResponse(tipo, "utf-8", assets.open(nome)) } catch (_: Exception) { null }
+            }
             override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
                 // o PC sumiu (desligou, mudou de rede): volta pra lista explicando
-                if (req.isForMainFrame && view.url?.startsWith("file:") != true) {
+                if (req.isForMainFrame && req.url.host != HOST_APP) {
                     view.loadUrl("$PROCURA#erro")
                 }
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            // câmera só pra tela de escanear QR code do próprio app
+            override fun onPermissionRequest(req: PermissionRequest) {
+                runOnUiThread {
+                    if (req.origin.host != HOST_APP || !req.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) { req.deny(); return@runOnUiThread }
+                    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                    else { pedidoCamera = req; requestPermissions(arrayOf(Manifest.permission.CAMERA), 8) }
+                }
+            }
             override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                 escolhaArquivo?.onReceiveValue(null)
                 escolhaArquivo = cb
@@ -105,6 +126,13 @@ class MainActivity : Activity() {
         web.loadUrl(base + "/" + if (code.isNotEmpty()) "#mesa-$code" else "")
     }
 
+    override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, res: IntArray) {
+        if (req == 8) {
+            val p = pedidoCamera; pedidoCamera = null
+            if (res.firstOrNull() == PackageManager.PERMISSION_GRANTED) p?.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else p?.deny()
+        } else super.onRequestPermissionsResult(req, perms, res)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         if (req == 7) {
@@ -117,7 +145,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         val url = web.url ?: ""
         when {
-            url.startsWith("file:") -> super.onBackPressed()
+            url.startsWith(PROCURA) -> super.onBackPressed()
             web.canGoBack() && !Regex("#mesa-[A-Z0-9]+$").containsMatchIn(url) -> web.goBack()
             else -> web.loadUrl("$PROCURA#lista")
         }
@@ -193,14 +221,15 @@ class MainActivity : Activity() {
         /** Procura mesas na rede e devolve pro JS em achou(lista). */
         @JavascriptInterface fun procurar() {
             Thread {
-                val r = procurar()
+                val r = this@MainActivity.procurar()
                 runOnUiThread { web.evaluateJavascript("window.achou && achou(${r})", null) }
             }.start()
         }
 
         @JavascriptInterface fun abrir(base: String, code: String) {
             if (!Regex("^https?://[A-Za-z0-9.\\-]+(:\\d+)?$").matches(base)) return
-            runOnUiThread { abrir(base, code.uppercase().filter { it.isLetterOrDigit() }.take(8)) }
+            val c = code.uppercase().filter { it.isLetterOrDigit() }.take(8)
+            runOnUiThread { this@MainActivity.abrir(base, c) }
         }
 
         @JavascriptInterface fun ultima(): String = JSONObject().put("base", prefs.getString("base", "")).put("code", prefs.getString("code", "")).toString()
