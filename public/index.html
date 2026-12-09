@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08070B">
+<title>Mesa Viva</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mesa Viva">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow+Condensed:wght@500;600;700&family=Special+Elite&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Runic&display=swap">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<!-- INÍCIO -->
+<div id="home" class="wrap home">
+  <div class="brand">
+    <svg class="sigilo" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><g class="gira"><circle cx="50" cy="50" r="46"/><circle cx="50" cy="50" r="40" stroke-dasharray="2 6"/><path d="M50 4v7M50 89v7M4 50h7M89 50h7M17.5 17.5l5 5M77.5 77.5l5 5M82.5 17.5l-5 5M22.5 77.5l-5 5"/></g><path d="M50 16 80 68H20z"/><path d="M50 84 20 32h60z" opacity=".45"/><circle cx="50" cy="51" r="8"/><circle cx="50" cy="51" r="2.5" fill="currentColor"/></svg>
+    <div><h1 class="glitch" data-t="Mesa Viva">Mesa Viva</h1><p>Fichas, dados e ajuda pro mestre, direto no celular.</p></div>
+  </div>
+
+  <section class="card">
+    <h2 class="sec">Entrar numa mesa</h2>
+    <form id="f-entrar" class="row-form" autocomplete="off">
+      <input id="in-codigo" class="code-input" maxlength="8" autocapitalize="characters" spellcheck="false" placeholder="CÓDIGO" aria-label="Código da mesa">
+      <button class="btn primary" type="submit">Entrar</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 class="sec">Abrir uma mesa <small>você vira o mestre dela</small></h2>
+    <form id="f-criar" class="stack" autocomplete="off">
+      <label class="fld"><span>Nome da campanha</span><input id="in-nome" maxlength="60" placeholder="Ex.: O Caso da Mansão Valdren"></label>
+      <fieldset class="sis-pick" id="sis-pick"></fieldset>
+      <div id="cfg-novo" class="cfg" hidden></div>
+      <button class="btn primary wide" type="submit" id="btn-criar">Criar mesa</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2 class="sec">Suas mesas</h2>
+    <ul class="mesas" id="lista-mesas"></ul>
+  </section>
+
+  <section class="card" id="card-instalar" hidden>
+    <h2 class="sec">Instalar no celular <small>vira um app com ícone, em tela cheia</small></h2>
+    <div id="inst-corpo"></div>
+  </section>
+</div>
+
+<!-- MESA -->
+<div id="mesa" hidden>
+  <header class="top">
+    <div class="wrap top-in">
+      <button class="icon-btn" id="sair" type="button" aria-label="Voltar para o início"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="top-id">
+        <div class="top-nome" id="top-nome">Conectando…</div>
+        <div class="top-meta"><span class="chip" id="top-sis"></span><button class="code-btn" id="top-code" type="button" aria-label="Copiar código da mesa"></button><span class="lbl" id="top-papel"></span></div>
+      </div>
+      <button class="icon-btn som-btn" type="button" aria-label="Som" aria-pressed="false"></button>
+    </div>
+    <div class="wrap conn" id="conn" hidden></div>
+  </header>
+  <main class="wrap mesa-main abalavel">
+    <div id="chefe-mini"></div>
+    <div class="banners" id="banners"></div>
+    <div id="p-carregando" class="carregando"><div><svg class="sigilo" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="2"><g class="gira" style="animation-duration:6s"><circle cx="50" cy="50" r="44" stroke-dasharray="4 8"/></g><path d="M50 18 78 66H22z"/></svg><p>Abrindo os arquivos…</p></div></div>
+    <section id="p-ficha" class="stack" hidden></section>
+    <section id="p-dados" class="stack" hidden></section>
+    <section id="p-mesa" class="stack" hidden></section>
+    <section id="p-mestre" class="stack" hidden></section>
+    <section id="p-cena" class="stack" hidden></section>
+    <section id="p-palco" class="stack" hidden></section>
+    <section id="p-notas" class="stack" hidden></section>
+  </main>
+  <nav class="tabs" aria-label="Seções"><div class="tabs-in" id="tabs"></div></nav>
+</div>
+
+<!-- TELA DE TRANSMISSÃO -->
+<div id="tela" class="tela" hidden>
+  <div class="tela-fundo" id="tela-fundo"></div>
+  <div class="tela-ctrl" id="tela-ctrl">
+    <button type="button" data-fundo="escuro">Escuro</button>
+    <button type="button" data-fundo="preto">Preto</button>
+    <button type="button" data-fundo="verde">Verde</button>
+    <button type="button" data-fundo="transparente">Transparente</button>
+    <button type="button" class="som-btn" aria-pressed="false">Som</button>
+    <button type="button" id="tela-cheia">Tela cheia</button>
+    <button type="button" id="tela-sair">Sair</button>
+  </div>
+  <div class="tela-in abalavel" id="tela-in">
+    <div class="tela-top">
+      <div class="tela-titulo"><svg class="sigilo" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="2.5"><g class="gira"><circle cx="50" cy="50" r="44" stroke-dasharray="3 6"/></g><path d="M50 16 80 68H20z"/><circle cx="50" cy="51" r="8"/></svg><div><b id="tela-nome"></b><span id="tela-sis"></span></div></div>
+      <div class="tela-ini" id="tela-ini" hidden></div>
+    </div>
+    <div class="tela-meio" id="tela-meio">
+      <div class="tela-cena" id="tela-cena"><div id="tela-mapa"></div><div class="tela-pista" id="tela-pista"></div><div class="tela-letreiro" id="tela-letreiro"></div></div>
+      <div class="tela-npcs" id="tela-npcs"></div>
+      <div class="tela-chefe" id="tela-chefe"></div>
+    </div>
+    <div class="tela-pcs" id="tela-pcs"></div>
+    <div class="tela-foco" id="tela-foco"></div>
+    <div class="tela-turno" id="tela-turno"></div>
+    <div class="tela-livre" id="tela-livre"></div>
+  </div>
+  <div class="tela-grade" id="tela-grade"></div>
+  <div class="tela-grade" id="tela-grade2"></div>
+  <div class="tela-vhs" id="tela-vhs"></div>
+  <div class="tela-cortina" id="tela-cortina"></div>
+</div>
+
+<div id="dado-ov" class="dado-ov" hidden><div class="dv-palco" id="dv-palco" aria-live="polite"></div></div>
+<div id="chefe-ov" class="chefe-ov" hidden></div>
+<div id="chefe-aviso" class="chefe-aviso" hidden></div>
+<div id="cartela" class="cartela" hidden><div class="ct-in"><div class="ct-txt" id="ct-txt"></div><div class="ct-sub" id="ct-sub"></div></div></div>
+<div id="pista-ov" class="pista-ov" hidden>
+  <div class="pista-box"><span class="lbl">O mestre mostrou</span><figure class="foto" id="pista-foto" style="margin:0"></figure><button type="button" class="btn" id="pista-fechar">Fechar</button></div>
+</div>
+<div id="amb" class="amb" aria-hidden="true"><canvas id="amb-cv"></canvas><div class="amb-neblina"><i></i><i></i></div><div class="amb-aurora"><i></i><i></i></div><div class="amb-fogo"></div><div class="amb-agua"><i></i></div><div class="amb-vhs"><i></i><span class="amb-osd">PLAY ▸</span></div><div class="amb-coracao"></div><div class="amb-luz"></div><div class="amb-escuro"></div><div class="amb-olhos" id="amb-olhos"></div></div>
+<div id="fx" class="fx"></div>
+<div id="fx-extra" class="fx-extra" aria-hidden="true"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><filter id="fx-ondas" x="0" y="0" width="100%" height="100%"><feTurbulence id="fx-turb" type="turbulence" baseFrequency="0.006 0.028" numOctaves="2" seed="3"/><feDisplacementMap id="fx-disp" in="SourceGraphic" scale="0" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+<button type="button" id="som-desbloq" class="som-desbloq" hidden>Toque aqui para ativar o som</button>
+<input type="file" accept="image/*" id="in-img" hidden>
+<input type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a,.flac,.aac,.webm" id="in-audio" multiple hidden>
+
+<script src="/app.js"></script>
+</body>
+</html>
