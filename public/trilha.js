@@ -453,8 +453,77 @@ const TRILHA = (() => {
   }, 300);
   function tudoOff(prefixo = '') { for (const k of [...VIVO.vozes.keys()]) if (k.startsWith(prefixo)) notaOff(k); }
 
+  /* ---------- arquivos MIDI na trilha ----------
+     O mestre sobe um .mid; cada aparelho baixa o arquivo, lê as notas e toca com os instrumentos
+     gravados, todos a partir da mesma hora (a do servidor), igual às músicas normais. */
+  const PECAS = new Map(); // url -> Promise<peça>
+  const MP = { chave: null, est: null, peca: null, bus: null, timer: 0, cursor: 0 };
+  const PAUSA_LOOP = 1.5;
+  let RUIDO = null;
+  function tambor(a, dest, tipo, t, vel) {
+    const v = vel / 127, g = a.createGain(); g.connect(dest);
+    if (tipo === 'bumbo') {
+      const o = a.createOscillator(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+      g.gain.setValueAtTime(0.9 * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(g); o.start(t); o.stop(t + 0.4); return;
+    }
+    if (!RUIDO) { RUIDO = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = RUIDO.getChannelData(0), r = rng(5); for (let i = 0; i < d.length; i++) d[i] = r() * 2 - 1; }
+    const s = a.createBufferSource(), f = a.createBiquadFilter(), d = tipo === 'chimbal' ? 0.05 : 0.18; s.buffer = RUIDO;
+    f.type = tipo === 'chimbal' ? 'highpass' : 'bandpass'; f.frequency.value = tipo === 'chimbal' ? 7000 : 1800; f.Q.value = 0.8;
+    g.gain.setValueAtTime((tipo === 'chimbal' ? 0.2 : 0.5) * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    s.connect(f); f.connect(g); s.start(t, Math.random() * 0.5); s.stop(t + d + 0.02);
+  }
+  function pecaDe(url) {
+    if (!PECAS.has(url)) PECAS.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => LER_MIDI.ler(b)));
+    return PECAS.get(url);
+  }
+  // est: { url, ts (hora do servidor em que começou), loop, vol } ou null
+  function midi(est) {
+    const ligado = !!(est && est.url && ligadoFn() && typeof LER_MIDI !== 'undefined');
+    const chave = ligado ? est.url + '|' + est.ts : null;
+    if (MP.bus) MP.bus.saida.gain.setTargetAtTime(5.5 * 0.55 * (ligado ? (est.vol == null ? 1 : est.vol) : 0), ctx() ? ctx().currentTime : 0, 0.2);
+    if (chave === MP.chave) { MP.est = est; return; }
+    clearInterval(MP.timer); MP.timer = 0;
+    if (MP.bus) { const b = MP.bus, a = ctx(); b.saida.gain.setTargetAtTime(0.0001, a.currentTime, 0.3); setTimeout(() => { try { b.saida.disconnect(); } catch {} }, 2500); MP.bus = null; }
+    MP.chave = chave; MP.est = est; MP.peca = null;
+    if (!ligado) return;
+    pecaDe(est.url).then(async peca => {
+      if (MP.chave !== chave) return;
+      await Promise.all(peca.insts.map(carregaInst));
+      if (MP.chave !== chave) return;
+      const a = ctx(); if (!a) return;
+      MP.peca = peca; MP.bus = novoBus(saidaFn('mus'), 0.55 * (est.vol == null ? 1 : est.vol));
+      MP.cursor = Math.max(0, (agoraFn() - est.ts) / 1000);
+      MP.timer = setInterval(tickMidi, 100); tickMidi();
+    }).catch(() => { PECAS.delete(est.url); });
+  }
+  function tickMidi() {
+    const a = ctx(), e = MP.est, p = MP.peca; if (!a || !e || !p || !MP.bus) return;
+    const off = relogio(), ate = (agoraFn() - e.ts) / 1000 + 1.2, ciclo = p.dur + PAUSA_LOOP, ns = p.notas;
+    if (!e.loop && MP.cursor >= p.dur) return;
+    let ini = MP.cursor;
+    while (ini < ate) {
+      const volta = Math.floor(ini / ciclo), base = volta * ciclo, fim = Math.min(ate, base + ciclo);
+      if (!e.loop && volta > 0) break;
+      // primeira nota a partir de "ini" nesta volta (busca binária)
+      let lo = 0, hi = ns.length; const alvo = ini - base;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (ns[m].t < alvo) lo = m + 1; else hi = m; }
+      for (let i = lo; i < ns.length && base + ns[i].t < fim; i++) {
+        const x = ns[i], quando = e.ts / 1000 + base + x.t + off;
+        if (quando < a.currentTime + 0.01) continue;
+        if (x.inst.startsWith('bateria:')) { tambor(a, MP.bus.entrada, x.inst.slice(8), quando, x.vel); continue; }
+        if (!pronto(x.inst)) continue;
+        const v = new Voz(a, MP.bus.entrada, x.inst, encaixaMidi(x.inst, x.n), quando, x.vel, quando + x.dur);
+        if (v.ok) v.estender(quando + x.dur + 0.1);
+      }
+      ini = fim;
+    }
+    MP.cursor = ate;
+  }
+  // notas fora do alcance da gravação viram a mesma nota numa oitava que existe
+  const encaixaMidi = (inst, n) => { const [lo, hi] = INST[inst]; while (n < lo - 6) n += 12; while (n > hi + 6) n -= 12; return n; };
+
   return {
-    init, estado, carregaInst, nomeInst, notaOn, notaOff, tudoOff, naEscala,
+    init, estado, midi, pecaDe, carregaInst, nomeInst, notaOn, notaOff, tudoOff, naEscala,
     INST, CLIMAS, ORDEM, MODOS,
     tocando: () => P.cfg ? { clima: P.est.clima, ...P.cfg } : null,
     _compasso: compasso, _grau: grau

@@ -1,6 +1,6 @@
 /* Mesa Viva — guarda o site no aparelho pra abrir rápido. Nunca guarda dados das mesas (/api). */
-const CACHE = 'mesa-viva-v6';
-const BASE = ['/', '/app.js', '/trilha.js', '/qrcode.js', '/app.css', '/favicon.svg', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
+const CACHE = 'mesa-viva-v7';
+const BASE = ['/', '/app.js', '/trilha.js', '/midi.js', '/qrcode.js', '/app.css', '/favicon.svg', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting()));

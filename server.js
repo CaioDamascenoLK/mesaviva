@@ -36,7 +36,7 @@ const TEXTOS_SIG = ['glifos', 'runas', 'nome', 'custom', 'nenhum'];
 const RX_COR = /^#[0-9a-fA-F]{6}$/;
 const MAX_AUDIO_BYTES = 40 * 1024 * 1024;
 const MAX_FAIXAS = 60;
-const MIME_AUDIO = { mp3: 'audio/mpeg', ogg: 'audio/ogg', flac: 'audio/flac', wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm', aac: 'audio/aac' };
+const MIME_AUDIO = { mp3: 'audio/mpeg', ogg: 'audio/ogg', flac: 'audio/flac', wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm', aac: 'audio/aac', mid: 'audio/midi' };
 const CLIMAS_MUS = ['exploracao', 'misterio', 'tensao', 'combate', 'horror', 'taverna', 'nordico', 'descanso'];
 const INSTRUMENTOS = ['acoustic_grand_piano', 'cello', 'contrabass', 'viola', 'violin', 'tremolo_strings', 'pizzicato_strings', 'string_ensemble_1',
   'choir_aahs', 'voice_oohs', 'timpani', 'taiko_drum', 'orchestral_harp', 'french_horn', 'trombone', 'flute', 'oboe', 'acoustic_guitar_nylon',
@@ -140,12 +140,13 @@ function apagaImagem(m, url) {
   try { fs.unlinkSync(path.join(dirImg(m.code), path.basename(url))); } catch {}
 }
 const dirAudio = code => path.join(DADOS, 'audio', code);
-const urlAudioOk = (m, u) => typeof u === 'string' && u.startsWith('/audio/' + m.code + '/') && /^[a-f0-9]{8,40}\.(mp3|ogg|flac|wav|m4a|webm|aac)$/.test(u.slice(m.code.length + 8));
+const urlAudioOk = (m, u) => typeof u === 'string' && u.startsWith('/audio/' + m.code + '/') && /^[a-f0-9]{8,40}\.(mp3|ogg|flac|wav|m4a|webm|aac|mid)$/.test(u.slice(m.code.length + 8));
 function tipoAudio(b) {
   if (!b || b.length < 12) return null;
   const s4 = b.toString('latin1', 0, 4);
   if (b.toString('latin1', 0, 3) === 'ID3') return 'mp3';
   if (s4 === 'OggS') return 'ogg';
+  if (s4 === 'MThd') return 'mid';
   if (s4 === 'fLaC') return 'flac';
   if (s4 === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE') return 'wav';
   if (b.toString('latin1', 4, 8) === 'ftyp') return 'm4a';
@@ -916,7 +917,7 @@ async function receberUpload(req, res, url) {
   if (m.faixas.length >= MAX_FAIXAS) { req.resume(); throw erro(400, 'Esta mesa já tem faixas demais. Apague algumas.'); }
   const buf = await lerBinario(req, MAX_AUDIO_BYTES);
   const ext = tipoAudio(buf);
-  if (!ext) throw erro(400, 'Não reconheci esse arquivo de áudio. Use MP3, OGG, WAV, M4A ou FLAC.');
+  if (!ext) throw erro(400, 'Não reconheci esse arquivo de áudio. Use MP3, OGG, WAV, M4A, FLAC ou MIDI (.mid).');
   const dir = dirAudio(m.code);
   fs.mkdirSync(dir, { recursive: true });
   const nome = segredo(10) + '.' + ext;
@@ -924,7 +925,7 @@ async function receberUpload(req, res, url) {
   return json(res, 200, { url: '/audio/' + m.code + '/' + nome });
 }
 function servirAudio(req, res, url) {
-  const mm = /^\/audio\/([A-Z0-9]{4,8})\/([a-f0-9]{8,40}\.(mp3|ogg|flac|wav|m4a|webm|aac))$/.exec(url.pathname);
+  const mm = /^\/audio\/([A-Z0-9]{4,8})\/([a-f0-9]{8,40}\.(mp3|ogg|flac|wav|m4a|webm|aac|mid))$/.exec(url.pathname);
   if (!mm) { res.writeHead(404); return res.end(); }
   const arq = path.join(dirAudio(mm[1]), mm[2]);
   fs.stat(arq, (e, st) => {

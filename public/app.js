@@ -418,7 +418,7 @@ function som(tipo) {
 /* trilha sonora: arquivos do mestre, tocando no mesmo ponto em todos os aparelhos */
 const TOCANDO = {};
 let audioBloq = false;
-const RX_AUDIO = /^\/audio\/[A-Z0-9]{4,8}\/[a-f0-9]{8,40}\.(mp3|ogg|flac|wav|m4a|webm|aac)$/;
+const RX_AUDIO = /^\/audio\/[A-Z0-9]{4,8}\/[a-f0-9]{8,40}\.(mp3|ogg|flac|wav|m4a|webm|aac|mid)$/;
 const faixaDe = id => ((S.mesa && S.mesa.faixas) || []).find(f => f.id === id && RX_AUDIO.test(f.url || '')) || null;
 const avisados = new Set();
 // O Safari do iPhone só deixa tocar som num elemento que já tocou depois de um toque.
@@ -450,12 +450,15 @@ function toastUmaVez(k, msg, tipo = '') { if (avisados.has(k)) return; avisados.
 function desejadas() {
   const m = S.mesa, out = [];
   if (!m || !S.som || PREVIEW || !S.code) return out;
-  if (m.trilha && faixaDe(m.trilha.faixa)) out.push({ chave: 'mus', faixa: m.trilha.faixa, ts: num(m.trilha.ts), loop: m.trilha.loop !== false, canal: 'mus' });
-  for (const x of (m.ambSons || [])) if (x && faixaDe(x.id)) out.push({ chave: 'amb:' + x.id, faixa: x.id, ts: num(x.ts), loop: true, canal: 'amb' });
+  if (m.trilha && faixaDe(m.trilha.faixa) && !ehMidi(faixaDe(m.trilha.faixa))) out.push({ chave: 'mus', faixa: m.trilha.faixa, ts: num(m.trilha.ts), loop: m.trilha.loop !== false, canal: 'mus' });
+  for (const x of (m.ambSons || [])) if (x && faixaDe(x.id) && !ehMidi(faixaDe(x.id))) out.push({ chave: 'amb:' + x.id, faixa: x.id, ts: num(x.ts), loop: true, canal: 'amb' });
   return out;
 }
+const ehMidi = f => !!f && /\.mid$/.test(f.url || '');
 function sincronizaAudio(forca) {
   TRILHA.estado(S.mesa && S.code && S.mesa.proc);
+  { const m = S.mesa, f = m && S.code && m.trilha && faixaDe(m.trilha.faixa);
+    TRILHA.midi(ehMidi(f) && S.som && !PREVIEW ? { url: f.url, ts: num(m.trilha.ts), loop: m.trilha.loop !== false, vol: num(f.vol, 100) / 100 } : null); }
   const quer = desejadas();
   for (const k of Object.keys(TOCANDO)) {
     const p = TOCANDO[k], q = quer.find(x => x.chave === k);
@@ -2731,7 +2734,7 @@ function buildPalco() {
         <div id="tr-agora"></div>
         <div id="tr-lista" class="tr-lista"></div>
         <div class="vols">${[['musica', 'Música'], ['amb', 'Ambiente'], ['efeitos', 'Efeitos']].map(([k, l]) => `<label class="vol"><span class="lbl">${l}</span><input type="range" min="0" max="100" step="1" data-volc="${k}" aria-label="Volume: ${l}"><output data-volo="${k}"></output></label>`).join('')}</div>
-        <p class="small dim">MP3, OGG, WAV, M4A ou FLAC, até 40 MB cada. Toca no mesmo ponto em todos os aparelhos com som ligado e na transmissão. Se o OBS estiver neste computador, desligue o alto-falante desta página pra não ouvir em dobro.</p>
+        <p class="small dim">MP3, OGG, WAV, M4A ou FLAC, até 40 MB cada. Arquivos <b>MIDI (.mid)</b> tocam com os instrumentos da trilha viva. Toca no mesmo ponto em todos os aparelhos com som ligado e na transmissão. Se o OBS estiver neste computador, desligue o alto-falante desta página pra não ouvir em dobro.</p>
       </section>
       <section class="card">
         <h3 class="sec">Clima e ambiente <small>fica ligado até você desligar; dá pra misturar até 6</small></h3>
@@ -2843,7 +2846,7 @@ function renderTrilha() {
   setHTML(lista, fx.length ? grupos.map(([t, l, itens]) => `<div class="tr-grupo"><span class="lbl">${l}</span>${itens.map(f => {
     const on = (t === 'musica' && ftri && ftri.id === f.id) || (t === 'ambiente' && amb.has(f.id));
     return `<div class="tr-it ${on ? 'on' : ''}"><button type="button" class="tr-play" data-trplay="${esc(f.id)}" aria-label="${on ? 'Parar' : 'Tocar'} ${esc(f.nome)}">${on ? ICON_PARAR : ICON_TOCAR}</button>
-      <div class="tr-info"><input data-trnome="${esc(f.id)}" value="${esc(f.nome)}" maxlength="60" aria-label="Nome da faixa"><span class="small dim">${fmtDur(f.dur)}</span></div>
+      <div class="tr-info"><input data-trnome="${esc(f.id)}" value="${esc(f.nome)}" maxlength="60" aria-label="Nome da faixa"><span class="small dim">${fmtDur(f.dur)}${ehMidi(f) ? ' · MIDI' : ''}</span></div>
       <select data-trtipo="${esc(f.id)}" aria-label="Tipo da faixa">${TIPO_FAIXA.map(([v, l2]) => `<option value="${v}" ${f.tipo === v ? 'selected' : ''}>${l2}</option>`).join('')}</select>
       ${t !== 'efeito' ? `<button type="button" class="mini tr-loop" data-trloop="${esc(f.id)}" aria-pressed="${!!f.loop}" aria-label="Repetir ${esc(f.nome)}" title="Repetir">↻</button>` : '<span></span>'}
       <input type="range" min="0" max="100" value="${num(f.vol, 100)}" data-trvol="${esc(f.id)}" aria-label="Volume de ${esc(f.nome)}">
@@ -2887,6 +2890,7 @@ async function proxUpload() {
   u.file = null; S.upBusy = false; renderUploads(); proxUpload();
 }
 function duracaoArquivo(file) {
+  if (/\.midi?$/i.test(file.name)) return file.arrayBuffer().then(b => Math.round(LER_MIDI.ler(b).dur * 10) / 10).catch(() => 0);
   return new Promise(ok => {
     const a = new Audio(), u = URL.createObjectURL(file); let feito = false;
     const fim = v => { if (feito) return; feito = true; URL.revokeObjectURL(u); ok(v); };
@@ -2896,6 +2900,7 @@ function duracaoArquivo(file) {
 }
 const nomeFaixa = n => String(n).replace(/\.[a-z0-9]{2,5}$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Faixa';
 function adivinhaTipo(nome, dur) {
+  if (/\.midi?$/i.test(nome)) return 'musica';
   if (dur > 0 && dur < 15) return 'efeito';
   if (/chuva|vento|ambien|floresta|cidade|noite|oceano|rain|wind|forest|ambience|fogo|fire|storm|tempest/i.test(nome)) return 'ambiente';
   return 'musica';

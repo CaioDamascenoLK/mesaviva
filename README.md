@@ -20,6 +20,10 @@ Ela toca igual e no mesmo compasso em todos os celulares e na transmissão. Nenh
 
 Trocar de clima faz a passagem sozinha. Os **Momentos** guardam o clima e a tensão junto com o resto.
 
+## Arquivos MIDI na trilha
+
+Na **Trilha sonora** do Palco, dá pra enviar arquivos **.mid** junto com as músicas. Eles tocam com os mesmos instrumentos gravados da trilha viva, sincronizados em todos os celulares e na transmissão, e podem repetir. Cada instrumento do arquivo vira o mais parecido que a Mesa Viva tem, e a bateria vira percussão.
+
 ## Tocar ao vivo (teclado MIDI ou do PC)
 
 Também no **Palco**, o mestre pode tocar por cima da trilha com qualquer instrumento:
